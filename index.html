@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>منشورات صفحاتي</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #edf0f4;
+    --ink: #1b2a3a;
+    --muted: #5b6776;
+    --line: #d3dae3;
+    --accent: #0b7a75;
+    --accent-ink: #ffffff;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #10161d;
+      --ink: #e6ebf0;
+      --muted: #9aa7b5;
+      --line: #263341;
+      --accent: #4fd1c5;
+      --accent-ink: #0b1a19;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-padding-top: 1rem; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, system-ui, sans-serif;
+    font-size: 17px;
+    line-height: 1.9;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+
+  h1 { font-size: 1.9rem; line-height: 1.4; margin: 0 0 1.5rem; font-weight: 600; }
+
+  #tabs {
+    display: flex; gap: 1.5rem; overflow-x: auto;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 0.5rem;
+  }
+  .tab {
+    appearance: none; background: none; border: 0; cursor: pointer;
+    font: inherit; color: var(--muted);
+    padding: 0.5rem 0; white-space: nowrap;
+    border-bottom: 3px solid transparent; margin-bottom: -1px;
+  }
+  .tab:hover { color: var(--ink); }
+  .tab.active { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
+  .tab:focus-visible, .more:focus-visible, .post a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+  .post {
+    display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 0 2rem;
+    padding: 1.75rem 0; border-bottom: 1px solid var(--line);
+  }
+  .post time { color: var(--muted); font-size: 0.9rem; line-height: 1.7; padding-top: 0.2rem; }
+  .post p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 64ch; }
+  .post img { display: block; width: 100%; max-height: 520px; object-fit: cover; border-radius: 6px; margin-top: 1rem; background: var(--line); }
+  .post a { display: inline-block; margin-top: 0.75rem; color: var(--accent); }
+
+  .status { margin: 2rem 0; color: var(--muted); }
+  .status.error { color: #b42318; }
+  @media (prefers-color-scheme: dark) { .status.error { color: #ff8a80; } }
+
+  .more {
+    display: block; margin: 2rem auto 0; font: inherit; font-weight: 600; cursor: pointer;
+    padding: 0.6rem 1.75rem; border: 0; border-radius: 6px;
+    background: var(--accent); color: var(--accent-ink);
+  }
+  .more:disabled { opacity: 0.6; cursor: default; }
+
+  @media (max-width: 640px) {
+    .post { grid-template-columns: 1fr; gap: 0.25rem; }
+    h1 { font-size: 1.5rem; }
+  }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>منشورات صفحاتي</h1>
+  <nav id="tabs" aria-label="الصفحات"></nav>
+  <div id="status" class="status" role="status" hidden></div>
+  <section id="feed" aria-live="polite"></section>
+  <button id="more" class="more" type="button" hidden>تحميل المزيد</button>
+</main>
+
+<script>
+const tabs = document.getElementById("tabs");
+const feed = document.getElementById("feed");
+const moreBtn = document.getElementById("more");
+const statusEl = document.getElementById("status");
+
+let current = null, next = null, loading = false;
+const fmt = new Intl.DateTimeFormat("ar-EG", { dateStyle: "long", timeStyle: "short" });
+
+async function api(url) {
+  const r = await fetch(url);
+  const d = await r.json().catch(() => ({ error: "استجابة غير صالحة من الخادم." }));
+  if (!r.ok) throw new Error(d.error || "حدث خطأ.");
+  return d;
+}
+
+function setStatus(msg, isError) {
+  statusEl.textContent = msg || "";
+  statusEl.className = "status" + (isError ? " error" : "");
+  statusEl.hidden = !msg;
+}
+
+function addPost(p) {
+  const art = document.createElement("article");
+  art.className = "post";
+
+  const time = document.createElement("time");
+  time.dateTime = p.created_time;
+  const d = new Date(p.created_time);
+  time.textContent = isNaN(d) ? "" : fmt.format(d);
+  art.appendChild(time);
+
+  const body = document.createElement("div");
+  const text = document.createElement("p");
+  text.textContent = p.message || "منشور بدون نص";
+  body.appendChild(text);
+
+  if (p.image) {
+    const img = document.createElement("img");
+    img.src = p.image; img.alt = ""; img.loading = "lazy";
+    body.appendChild(img);
+  }
+  if (p.url && p.url.startsWith("https://")) {
+    const a = document.createElement("a");
+    a.href = p.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+    a.textContent = "فتح المنشور على فيسبوك";
+    body.appendChild(a);
+  }
+  art.appendChild(body);
+  feed.appendChild(art);
+}
+
+async function loadPosts() {
+  if (loading || !current) return;
+  const pageId = current;
+  loading = true; moreBtn.disabled = true;
+  setStatus("جارٍ التحميل…");
+  try {
+    const q = new URLSearchParams({ page: pageId });
+    if (next) q.set("after", next);
+    const d = await api("/api/posts?" + q);
+    if (pageId !== current) return;           // المستخدم انتقل لصفحة أخرى
+    d.posts.forEach(addPost);
+    next = d.next;
+    moreBtn.hidden = !next;
+    setStatus(feed.children.length ? "" : "لا توجد منشورات في هذه الصفحة.");
+  } catch (e) {
+    if (pageId === current) setStatus(e.message, true);
+  } finally {
+    loading = false; moreBtn.disabled = false;
+  }
+}
+
+function selectPage(id, btn) {
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t === btn));
+  current = id; next = null;
+  feed.replaceChildren();
+  moreBtn.hidden = true;
+  loading = false;
+  loadPosts();
+}
+
+async function init() {
+  setStatus("جارٍ التحميل…");
+  try {
+    const pages = await api("/api/pages");
+    if (!pages.length) { setStatus("لا توجد صفحات متاحة لهذا الرمز.", true); return; }
+    pages.forEach((p, i) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "tab"; b.textContent = p.name;
+      b.addEventListener("click", () => selectPage(p.id, b));
+      tabs.appendChild(b);
+      if (i === 0) selectPage(p.id, b);
+    });
+  } catch (e) {
+    setStatus(e.message, true);
+  }
+}
+
+moreBtn.addEventListener("click", loadPosts);
+init();
+</script>
+</body>
+</html>
